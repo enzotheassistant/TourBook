@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { RT_COOKIE, EMAIL_COOKIE, REMEMBER_EMAIL_PREF_COOKIE } from "@/lib/supabase/constants";
+import { isAuthConnectionError } from "@/lib/auth/connection-errors";
 import { createRouteHandlerSupabaseClient, createServerSupabaseClient, getServerSupabaseConfig } from "@/lib/supabase/server";
 
 export type AuthenticatedUser = {
@@ -44,27 +45,32 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
   }
 }
 
-export async function getAuthStateFromRequest(request: NextRequest): Promise<AuthState | null> {
-  if (!hasSupabaseAuthEnv()) return null;
+// `serviceUnavailable` is true when the sign-in service couldn't be reached
+// (outage), as opposed to the person simply not being signed in. Callers can
+// then answer "try again shortly" (503) instead of "signed out" (401), so a
+// short outage doesn't bounce everyone to the sign-in page.
+async function resolveRequestAuth(request: NextRequest): Promise<{ state: AuthState | null; serviceUnavailable: boolean }> {
+  if (!hasSupabaseAuthEnv()) return { state: null, serviceUnavailable: false };
 
   const response = NextResponse.next();
+  let cookieCheckUnreachable = false;
 
   try {
     const supabase = createRouteHandlerSupabaseClient(request, response);
     const { data, error } = await supabase.auth.getUser();
     if (!error && data.user) {
-      return { user: mapUser(data.user), response, supabase };
+      return { state: { user: mapUser(data.user), response, supabase }, serviceUnavailable: false };
     }
-  } catch {
+    cookieCheckUnreachable = isAuthConnectionError(error);
+  } catch (err) {
+    cookieCheckUnreachable = isAuthConnectionError(err);
     // Fall through to bearer token fallback.
   }
 
   try {
     const authHeader = request.headers.get("authorization");
-    if (!authHeader?.toLowerCase().startsWith("bearer ")) return null;
-
-    const token = authHeader.slice(7).trim();
-    if (!token) return null;
+    const token = authHeader?.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+    if (!token) return { state: null, serviceUnavailable: cookieCheckUnreachable };
 
     const { url, anonKey } = getServerSupabaseConfig();
     const supabase = createClient(url, anonKey, {
@@ -80,11 +86,15 @@ export async function getAuthStateFromRequest(request: NextRequest): Promise<Aut
     });
 
     const { data, error } = await supabase.auth.getUser(token);
-    if (error || !data.user) return null;
-    return { user: mapUser(data.user), response, supabase };
-  } catch {
-    return null;
+    if (error || !data.user) return { state: null, serviceUnavailable: isAuthConnectionError(error) };
+    return { state: { user: mapUser(data.user), response, supabase }, serviceUnavailable: false };
+  } catch (err) {
+    return { state: null, serviceUnavailable: isAuthConnectionError(err) };
   }
+}
+
+export async function getAuthStateFromRequest(request: NextRequest): Promise<AuthState | null> {
+  return (await resolveRequestAuth(request)).state;
 }
 
 export async function isAuthenticated() {
@@ -97,8 +107,14 @@ export async function isAdminAuthenticated() {
 }
 
 export async function requireApiAuth(request: NextRequest): Promise<AuthState | NextResponse> {
-  const authState = await getAuthStateFromRequest(request);
-  if (authState) return authState;
+  const { state, serviceUnavailable } = await resolveRequestAuth(request);
+  if (state) return state;
+  if (serviceUnavailable) {
+    return NextResponse.json(
+      { error: "Can't reach the sign-in service right now. Please try again shortly." },
+      { status: 503, headers: { "Retry-After": "30" } },
+    );
+  }
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 }
 

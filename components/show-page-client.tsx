@@ -9,6 +9,7 @@ import { GuestListManager } from '@/components/guest-list-manager';
 import { OfflineStatus } from '@/components/offline-status';
 import { deleteShow, exportGuestListCsv, getShow, peekCachedShow } from '@/lib/data-client';
 import { useAppContext } from '@/hooks/use-app-context';
+import { ConnectionProblemScreen, SlowLoadingNotice } from '@/components/connection-problem';
 import { canViewGuestList, getProjectRole } from '@/lib/roles';
 import { KeyValueList, telHref } from '@/components/key-value-list';
 import { SectionCard } from '@/components/section-card';
@@ -131,7 +132,7 @@ function getHeaderSupportMeta(show: Show) {
 
 
 export function ShowPageClient({ showId, adminMode = false }: { showId: string; adminMode?: boolean }) {
-  const { activeWorkspaceId, activeProjectId, memberships, isLoading: contextLoading } = useAppContext();
+  const { activeWorkspaceId, activeProjectId, memberships, isLoading: contextLoading, connectionProblem } = useAppContext();
   const router = useRouter();
   const searchParams = useSearchParams();
   const viewFromUrl = searchParams.get('view') === 'guest-list' ? 'guest-list' : 'day-sheet';
@@ -272,11 +273,21 @@ export function ShowPageClient({ showId, adminMode = false }: { showId: string; 
     }
   }, [adminMode, backHref, duplicateHref, editHref, router]);
 
+  // Couldn't reach the sign-in service (e.g. a short outage) and nothing's
+  // loaded yet: say so, with Try again, instead of loading boxes forever.
+  if (connectionProblem && !contextLoading && !activeWorkspaceId) {
+    return <ConnectionProblemScreen />;
+  }
   if (contextLoading || !loaded) {
     // Return null until the deferred timer fires (200ms), so fast/cached loads never
     // flash a loading card. Slow first-loads will show the card after the delay.
     if (!showLoadingUI) return null;
-    return <DaySheetSkeleton />;
+    return (
+      <>
+        <DaySheetSkeleton />
+        {contextLoading ? <SlowLoadingNotice /> : null}
+      </>
+    );
   }
   if (!show) return <div className="rounded-xl border border-white/10 bg-white/5 p-4"><h1 className="text-xl font-semibold">Show not found</h1><p className="mt-2 text-sm text-zinc-300">That show does not exist in the current dataset.</p></div>;
 

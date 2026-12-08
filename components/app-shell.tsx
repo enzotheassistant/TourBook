@@ -10,6 +10,7 @@ import { canAccessAdminWorkspace, getProjectRole, canManageInvites } from '@/lib
 import { buildProjectOptions, getProjectsForWorkspace } from '@/lib/ui/project-context';
 import { CalendarIcon, EyeIcon, MoreIcon, SettingsIcon, UsersIcon } from '@/components/icons';
 import { AppShellSkeleton } from '@/components/skeleton';
+import { ConnectionProblemScreen, SlowLoadingNotice } from '@/components/connection-problem';
 
 function ghostButtonClassName() {
   return 'inline-flex h-10 items-center rounded-[10px] border border-white/10 bg-transparent px-4 text-sm font-medium text-zinc-100 transition hover:border-white/20 hover:bg-white/[0.05]';
@@ -198,7 +199,7 @@ export function AppShell({
   showSubtitle?: boolean;
 }) {
   const pathname = usePathname();
-  const { activeWorkspaceId, activeProjectId, projects, memberships, user, isLoading } = useAppContext();
+  const { activeWorkspaceId, activeProjectId, projects, memberships, user, isLoading, connectionProblem } = useAppContext();
   
   // Level on the band you're looking at — the Admin option and Team follow it.
   const activeWorkspaceRole = useMemo(() => getProjectRole(memberships, activeWorkspaceId, activeProjectId), [memberships, activeWorkspaceId, activeProjectId]);
@@ -248,12 +249,20 @@ export function AppShell({
   // This prevents the flash of protected UI during logout/session loss.
   // While loading, render nothing to keep the page blank until auth state is determined.
   if (!user && !isLoading) {
-    return null;
+    // Couldn't reach the sign-in service (e.g. a short outage): say so, with
+    // Try again, instead of a blank dark screen. Otherwise it's heading to sign-in.
+    return connectionProblem ? <ConnectionProblemScreen /> : null;
   }
   // While sign-in is being checked, show placeholder boxes instead of a blank screen.
-  // (No account data is shown, so nothing protected can flash.)
+  // (No account data is shown, so nothing protected can flash.) If it drags on,
+  // a "Still connecting…" line appears so nobody's left wondering.
   if (isLoading) {
-    return <AppShellSkeleton mode={mode} />;
+    return (
+      <>
+        <AppShellSkeleton mode={mode} />
+        <SlowLoadingNotice />
+      </>
+    );
   }
 
   return (
