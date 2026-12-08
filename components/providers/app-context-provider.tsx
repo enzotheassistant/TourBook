@@ -25,6 +25,7 @@ import {
 } from '@/lib/app-context-storage';
 import { buildLoginRedirectHref, readInviteTokenFromSearch } from '@/lib/invites/login-redirect';
 import { resolveActiveContextSelection } from '@/lib/ui/context-bootstrap';
+import { AuthConnectionProblem, isAuthConnectionError } from '@/lib/auth/connection-errors';
 import {
   logBootstrapStart,
   logSessionFromStorage,
@@ -42,6 +43,12 @@ import {
 
 type AppContextValue = BootstrapContext & {
   isLoading: boolean;
+  /**
+   * True when TourBook couldn't reach the sign-in service or load your info
+   * (e.g. a short outage). Screens show a "can't connect" message with Try
+   * again instead of a blank page. You stay signed in.
+   */
+  connectionProblem: boolean;
   refreshContext: (options?: { silent?: boolean }) => Promise<void>;
   resetContext: () => void;
   setActiveWorkspaceId: (workspaceId: string | null) => void;
@@ -108,8 +115,9 @@ async function getOrRecoverBrowserSession(supabase: SupabaseClient): Promise<Ses
   authLog('refreshContext: calling supabase.auth.getSession()…');
   logSessionFromStorage(null); // Will update after call
   
-  let {
+  const {
     data: { session },
+    error: sessionError,
   } = await supabase.auth.getSession();
 
   authLog(
@@ -124,6 +132,18 @@ async function getOrRecoverBrowserSession(supabase: SupabaseClient): Promise<Ses
   }
 
   logSessionFromStorage(null);
+
+  // The saved sign-in needed renewing but the sign-in service couldn't be
+  // reached (outage, offline). That's not a sign-out: Supabase keeps the
+  // saved sign-in in this case, so don't try the backup (it would just fail
+  // the same way after another long wait) and don't send them to /login.
+  if (isAuthConnectionError(sessionError)) {
+    authLog('refreshContext: could not reach the sign-in service — keeping the saved sign-in, showing a connection message', {
+      error: sessionError?.message ?? sessionError,
+    });
+    logSessionError('session_restore', 'connection_problem', sessionError?.message);
+    throw new AuthConnectionProblem();
+  }
 
   authLog('refreshContext: no session — checking for backup refresh token cookie…');
   logSilentRecoveryAttempt('localStorage_empty_or_expired');
@@ -146,6 +166,16 @@ async function getOrRecoverBrowserSession(supabase: SupabaseClient): Promise<Ses
     authLog(`refreshContext: silent recovery SUCCEEDED ✓ (user: ${recovered.session.user?.email ?? recovered.session.user?.id})`);
     logSilentRecoveryResult(true, undefined, recovered.session.user?.id);
     return recovered.session;
+  }
+
+  // Same as above: a connection problem is not a reason to throw away the
+  // backup sign-in — it'll be needed once the service is reachable again.
+  if (isAuthConnectionError(refreshError)) {
+    authLog('refreshContext: silent recovery could not reach the sign-in service — keeping the backup token', {
+      error: refreshError?.message ?? refreshError,
+    });
+    logSilentRecoveryResult(false, 'connection_problem', undefined);
+    throw new AuthConnectionProblem();
   }
 
   authLog('refreshContext: silent recovery FAILED ✗', {
@@ -204,8 +234,12 @@ export function AppContextProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [bootstrap, setBootstrap] = useState<BootstrapContext>(EMPTY_CONTEXT);
   const [isLoading, setIsLoading] = useState(true);
+  const [connectionProblem, setConnectionProblem] = useState(false);
   const visibilityRefreshTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
   const isRedirectingRef = React.useRef(false);
+  // Whether the screen already has your info loaded (kept in a ref so the
+  // refresh below can check it without re-creating itself).
+  const hasUserRef = React.useRef(false);
 
   const refreshContext = useCallback(async (options?: { silent?: boolean }) => {
     // When called silently (e.g. from visibilitychange), skip the loading spinner
@@ -217,12 +251,27 @@ export function AppContextProvider({ children }: { children: ReactNode }) {
     }
     logBootstrapStart();
 
+    // Couldn't reach the sign-in service or load your info. If the screen
+    // already shows your stuff (a background refresh), leave it alone — no
+    // point interrupting someone mid-edit over a blip. Otherwise show the
+    // "can't connect" message instead of a blank screen.
+    const handleConnectionProblem = (reason: string, detail?: string) => {
+      logSessionError('bootstrap', reason, detail);
+      if (hasUserRef.current) {
+        authLog(`refreshContext: ${reason} — keeping the current screen as is`);
+        return;
+      }
+      authLog(`refreshContext: ${reason} — showing the connection message`);
+      setConnectionProblem(true);
+    };
+
     try {
       const supabase = getBrowserSupabaseClient();
       let session = await getOrRecoverBrowserSession(supabase);
 
       if (!session) {
         resetBootstrapState(setBootstrap);
+        setConnectionProblem(false);
 
         if (typeof window !== 'undefined' && isSelfBootstrappingAuthRoute(window.location.pathname)) {
           authLog(`refreshContext: no session on ${window.location.pathname} — deferring to the page's own recovery flow`);
@@ -254,13 +303,15 @@ export function AppContextProvider({ children }: { children: ReactNode }) {
         authLog('refreshContext: repair failed — redirecting to /login');
         logLoginRedirect('context_fetch_unauthorized', { repaired: true });
         resetBootstrapState(setBootstrap);
+        setConnectionProblem(false);
         routeToLogin(router, isRedirectingRef);
         return;
       }
 
       if (!response.ok) {
-        logSessionError('context_fetch', 'http_error', `status ${response.status}`);
-        setBootstrap(EMPTY_CONTEXT);
+        // Used to wipe everything here, which left a blank dark screen with
+        // no explanation. (503 = the server couldn't reach the sign-in service.)
+        handleConnectionProblem('context_fetch_failed', `status ${response.status}`);
         return;
       }
 
@@ -301,6 +352,14 @@ export function AppContextProvider({ children }: { children: ReactNode }) {
         activeProjectId,
         activeTourId,
       });
+      setConnectionProblem(false);
+    } catch (err) {
+      // Couldn't reach the sign-in service, or the request itself failed
+      // (offline, outage). Before, this escaped and left a blank screen.
+      handleConnectionProblem(
+        err instanceof AuthConnectionProblem ? 'auth_service_unreachable' : 'request_failed',
+        err instanceof Error ? err.message : String(err),
+      );
     } finally {
       setIsLoading(false);
     }
@@ -407,6 +466,7 @@ export function AppContextProvider({ children }: { children: ReactNode }) {
 
   // Reset redirect flag when user becomes authenticated (successful session restore or login).
   useEffect(() => {
+    hasUserRef.current = Boolean(bootstrap.user);
     if (bootstrap.user) {
       isRedirectingRef.current = false;
     }
@@ -415,6 +475,7 @@ export function AppContextProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppContextValue>(() => ({
     ...bootstrap,
     isLoading,
+    connectionProblem,
     refreshContext,
     resetContext: () => {
       resetBootstrapState(setBootstrap);
@@ -458,7 +519,7 @@ export function AppContextProvider({ children }: { children: ReactNode }) {
         activeTourId: tourId,
       }));
     },
-  }), [bootstrap, isLoading, refreshContext]);
+  }), [bootstrap, isLoading, connectionProblem, refreshContext]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
