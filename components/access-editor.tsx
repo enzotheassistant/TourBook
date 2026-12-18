@@ -1,11 +1,11 @@
 'use client';
 
+import { FlatSelect } from '@/components/flat-select';
 import type { ProjectSummary, TourSummary } from '@/lib/types/tenant';
 import { roleDescription } from '@/lib/roles';
 import { setBandRole, setBandTours, type AccessDraft, type DraftRole } from '@/lib/ui/access-draft';
 
-const SELECT_CLASS =
-  'h-10 w-[8.75rem] shrink-0 rounded-[10px] border border-white/10 bg-black/20 px-3 pr-7 text-sm text-zinc-100 outline-none transition focus:border-accent/40';
+const SELECT_WRAPPER_CLASS = 'w-[8.75rem] shrink-0';
 
 /**
  * Per-band access: a level for each band (No access / Viewer / Crew / Manager),
@@ -47,16 +47,17 @@ export function AccessEditor({
             </span>
           </label>
           {draft.allProjects ? (
-            <select
+            <FlatSelect
+              compact
+              wrapperClassName={SELECT_WRAPPER_CLASS}
               value={draft.allRole}
               onChange={(event) => onChange({ ...draft, allRole: event.target.value as DraftRole })}
               aria-label="Level on all projects"
-              className={SELECT_CLASS}
             >
               <option value="viewer">Viewer</option>
               <option value="crew">Crew</option>
               <option value="editor">Manager</option>
-            </select>
+            </FlatSelect>
           ) : null}
         </div>
       ) : null}
@@ -85,17 +86,19 @@ export function AccessEditor({
                         </button>
                       ) : null}
                     </div>
-                    <select
+                    <FlatSelect
+                      compact
+                      wrapperClassName={SELECT_WRAPPER_CLASS}
                       value={band.role}
                       onChange={(event) => onChange(setBandRole(draft, project.id, event.target.value as DraftRole | 'none'))}
                       aria-label={`Level on ${name}`}
-                      className={`${SELECT_CLASS} ${hasAccess ? '' : 'text-zinc-400'}`}
+                      muted={!hasAccess}
                     >
                       <option value="none">No access</option>
                       <option value="viewer">Viewer</option>
                       <option value="crew">Crew</option>
                       <option value="editor">Manager</option>
-                    </select>
+                    </FlatSelect>
                   </div>
                   {hasAccess && limited ? (
                     <fieldset className="mt-2 space-y-1 pl-1">
