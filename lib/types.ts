@@ -17,6 +17,8 @@ export type ShowVisibility = {
   show_accommodation: boolean;
   show_notes: boolean;
   show_guest_list_notes: boolean;
+  /** Guest list on for this date (crew can see it and add names). */
+  show_guest_list: boolean;
 };
 
 export type ShowStatus = 'draft' | 'published';

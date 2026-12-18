@@ -8,6 +8,7 @@ export const defaultVisibility: ShowVisibility = {
   show_accommodation: true,
   show_notes: false,
   show_guest_list_notes: false,
+  show_guest_list: true,
 };
 
 export function createEmptyScheduleItems(count = 3): ScheduleItem[] {

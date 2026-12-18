@@ -7,10 +7,10 @@ import { AttachmentsSection } from '@/components/attachments-section';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { GuestListManager } from '@/components/guest-list-manager';
 import { OfflineStatus } from '@/components/offline-status';
-import { deleteShow, exportGuestListCsv, getShow, peekCachedShow } from '@/lib/data-client';
+import { deleteShow, exportGuestListCsv, getShow, listGuestListEntries, peekCachedShow } from '@/lib/data-client';
 import { useAppContext } from '@/hooks/use-app-context';
 import { ConnectionProblemScreen, SlowLoadingNotice } from '@/components/connection-problem';
-import { canViewGuestList, getProjectRole } from '@/lib/roles';
+import { canEditGuests, canViewGuestList, getProjectRole } from '@/lib/roles';
 import { KeyValueList, telHref } from '@/components/key-value-list';
 import { SectionCard } from '@/components/section-card';
 import { parseStoredDate } from '@/lib/date';
@@ -211,6 +211,28 @@ export function ShowPageClient({ showId, adminMode = false }: { showId: string; 
   }, [activeWorkspaceId, contextLoading, showId]);
 
   const visibleScheduleItems = useMemo(() => filterVisibleScheduleItems(show?.schedule_items), [show]);
+
+  // Guest list switched off for this date: Managers/Owners still see it on
+  // the admin side, but only if there are names on it to look after.
+  const projectRole = getProjectRole(memberships, activeWorkspaceId, activeProjectId);
+  const guestListOn = show?.visibility?.show_guest_list !== false;
+  const canManageGuests = canEditGuests(projectRole);
+  const [hiddenListHasNames, setHiddenListHasNames] = useState(false);
+  useEffect(() => {
+    if (!show || show.day_type !== 'show' || guestListOn || !adminMode || !canManageGuests || !activeWorkspaceId) {
+      setHiddenListHasNames(false);
+      return;
+    }
+    let active = true;
+    listGuestListEntries(show.id, { workspaceId: activeWorkspaceId })
+      .then((entries) => {
+        if (active) setHiddenListHasNames(entries.length > 0);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [show, guestListOn, adminMode, canManageGuests, activeWorkspaceId]);
   const travelSchedule = useMemo(() => splitTravelSchedule(visibleScheduleItems), [visibleScheduleItems]);
 
   function requestConfirmation(options: { title: string; description: string; confirmLabel?: string; tone?: 'default' | 'danger' }) {
@@ -295,7 +317,11 @@ export function ShowPageClient({ showId, adminMode = false }: { showId: string; 
   const headerSupportMeta = getHeaderSupportMeta(show);
   const daySheetTitle = show.day_type === 'show' ? 'Day sheet' : 'Day details';
   // Viewers (e.g. a support band) see day sheets only, never the guest list.
-  const canShowGuestList = show.day_type === 'show' && canViewGuestList(getProjectRole(memberships, activeWorkspaceId, activeProjectId));
+  // Crew view shows exactly what crew see. A switched-off list only shows on
+  // the admin side, for Managers/Owners, when it still has names on it.
+  const canShowGuestList = show.day_type === 'show'
+    && canViewGuestList(projectRole)
+    && (guestListOn || (adminMode && canManageGuests && hiddenListHasNames));
   const hasAnyDayDetails = hasLocation(show) || Boolean(show.parking_load_info) || visibleScheduleItems.length > 0 || Boolean(show.dos_name || show.dos_phone) || hasAccommodation(show) || Boolean(show.notes);
 
   return (
@@ -448,7 +474,7 @@ export function ShowPageClient({ showId, adminMode = false }: { showId: string; 
         </div>
         {canShowGuestList ? (
           <div hidden={requestedView !== 'guest-list'}>
-            <SectionCard title="Guest list"><GuestListManager showId={show.id} note={show.guest_list_notes} showNote={show.visibility.show_guest_list_notes} /></SectionCard>
+            <SectionCard title="Guest list"><GuestListManager showId={show.id} note={show.guest_list_notes} showNote={show.visibility.show_guest_list_notes} hiddenFromCrew={!guestListOn} /></SectionCard>
           </div>
         ) : null}
       </main>

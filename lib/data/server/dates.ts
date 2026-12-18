@@ -14,6 +14,7 @@ const DEFAULT_VISIBILITY: DateVisibility = {
   show_accommodation: true,
   show_notes: false,
   show_guest_list_notes: false,
+  show_guest_list: true,
 };
 
 const DATES_SELECT_COLUMNS = [
@@ -53,6 +54,7 @@ const DATES_SELECT_COLUMNS = [
   'show_accommodation',
   'show_notes',
   'show_guest_list_notes',
+  'show_guest_list',
   'created_at',
   'updated_at',
 ] as const;
@@ -76,6 +78,7 @@ function normalizeVisibility(row: any): DateVisibility {
     show_accommodation: row?.show_accommodation ?? DEFAULT_VISIBILITY.show_accommodation,
     show_notes: row?.show_notes ?? DEFAULT_VISIBILITY.show_notes,
     show_guest_list_notes: row?.show_guest_list_notes ?? DEFAULT_VISIBILITY.show_guest_list_notes,
+    show_guest_list: row?.show_guest_list ?? DEFAULT_VISIBILITY.show_guest_list,
   };
 }
 
@@ -172,6 +175,7 @@ function buildDatePayload(values: Partial<DateFormValues>, workspaceId: string, 
     show_accommodation: values.visibility?.show_accommodation ?? DEFAULT_VISIBILITY.show_accommodation,
     show_notes: values.visibility?.show_notes ?? DEFAULT_VISIBILITY.show_notes,
     show_guest_list_notes: values.visibility?.show_guest_list_notes ?? DEFAULT_VISIBILITY.show_guest_list_notes,
+    show_guest_list: values.visibility?.show_guest_list ?? DEFAULT_VISIBILITY.show_guest_list,
   };
 }
 
