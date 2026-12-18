@@ -1501,6 +1501,9 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
         status: requestedStatus,
         tour_name: form.tour_name.trim(),
         region: form.region.trim().toUpperCase(),
+        // The guest list note shows whenever there's text in it (no
+        // separate switch any more).
+        visibility: { ...form.visibility, show_guest_list_notes: Boolean(form.guest_list_notes.trim()) },
       });
 
       const show = await upsertShow(cleanedForm, { workspaceId: activeWorkspaceId, projectId: activeProjectId });
@@ -2865,7 +2868,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             </CollapsibleSection>
             ) : null}
 
-            {form.day_type === 'show' ? (
+            {form.day_type === 'show' || sectionHasContent('guestListNotes', form) ? (
               <section className={bubbleClassName()}>
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -2882,20 +2885,16 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
                     label={`Guest list: ${form.visibility.show_guest_list ? 'on for crew' : 'off for crew'}`}
                   />
                 </div>
+                <div className={`mt-3 transition-opacity ${form.visibility.show_guest_list ? '' : 'opacity-60'}`}>
+                  <Textarea
+                    label="Note for crew (optional)"
+                    value={form.guest_list_notes}
+                    onChange={(value) => updateField('guest_list_notes', value)}
+                    placeholder="e.g. Max 2 per person, names in by 5pm"
+                  />
+                  <p className="mt-1 text-xs text-zinc-500">Shows above the guest list. Leave it empty and nothing shows.</p>
+                </div>
               </section>
-            ) : null}
-
-            {shouldRenderSection('guestListNotes', form) ? (
-            <CollapsibleSection
-              title="Guest list notes"
-              expanded={expandedSections.guestListNotes}
-              onExpandedChange={(value) => setSectionExpanded('guestListNotes', value)}
-              hasContent={sectionHasContent('guestListNotes', form)}
-              visibilityState={form.visibility.show_guest_list_notes}
-              onVisibilityToggle={(value) => updateVisibility('show_guest_list_notes', value)}
-            >
-              <Textarea value={form.guest_list_notes} onChange={(value) => updateField('guest_list_notes', value)} ariaLabel="Guest list notes" />
-            </CollapsibleSection>
             ) : null}
 
             <CollapsibleSection
