@@ -474,7 +474,7 @@ export function ShowPageClient({ showId, adminMode = false }: { showId: string; 
         </div>
         {canShowGuestList ? (
           <div hidden={requestedView !== 'guest-list'}>
-            <SectionCard title="Guest list"><GuestListManager showId={show.id} note={show.guest_list_notes} showNote={show.visibility.show_guest_list_notes} hiddenFromCrew={!guestListOn} /></SectionCard>
+            <SectionCard title="Guest list"><GuestListManager showId={show.id} note={show.guest_list_notes} showNote={Boolean(show.guest_list_notes?.trim())} hiddenFromCrew={!guestListOn} /></SectionCard>
           </div>
         ) : null}
       </main>
