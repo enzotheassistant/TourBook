@@ -11,6 +11,7 @@ export type DateVisibility = {
   show_accommodation: boolean;
   show_notes: boolean;
   show_guest_list_notes: boolean;
+  show_guest_list: boolean;
 };
 
 export type DateScheduleItem = {

@@ -37,7 +37,18 @@ function DotsIcon() {
   return <MoreIcon />;
 }
 
-export function GuestListManager({ showId, note, showNote }: { showId: string; note: string; showNote: boolean }) {
+export function GuestListManager({
+  showId,
+  note,
+  showNote,
+  hiddenFromCrew = false,
+}: {
+  showId: string;
+  note: string;
+  showNote: boolean;
+  /** Guest list switched off for this date (only Managers/Owners see it then). */
+  hiddenFromCrew?: boolean;
+}) {
   const { activeWorkspaceId, activeProjectId, isLoading, memberships } = useAppContext();
   const [value, setValue] = useState('');
   const [entries, setEntries] = useState<GuestListEntry[]>([]);
@@ -117,7 +128,8 @@ export function GuestListManager({ showId, note, showNote }: { showId: string; n
   const workspaceRole = useMemo(() => getProjectRole(memberships, activeWorkspaceId, activeProjectId), [memberships, activeWorkspaceId, activeProjectId]);
   // Crew can add names and fix/remove the ones they added. Managers and
   // Owners can change any name. (Who added a name is never shown.)
-  const canAddToGuestList = canAddGuests(workspaceRole);
+  // Nobody adds names while the guest list is switched off.
+  const canAddToGuestList = canAddGuests(workspaceRole) && !hiddenFromCrew;
   const canManageGuestList = canEditGuests(workspaceRole);
   const canChangeEntry = (entry: { added_by_me?: boolean }) => canManageGuestList || (canAddToGuestList && entry.added_by_me === true);
 
@@ -182,7 +194,11 @@ export function GuestListManager({ showId, note, showNote }: { showId: string; n
     <div className="space-y-5">
       {showNote && note ? <p className="text-sm text-zinc-400">{note}</p> : null}
 
-      {canAddToGuestList ? (
+      {hiddenFromCrew ? (
+        <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-zinc-300">
+          <span className="font-medium text-zinc-100">Hidden from crew.</span> The guest list is turned off for this date, so crew can&apos;t see it or add names. Turn it back on in Edit to add names.
+        </div>
+      ) : canAddToGuestList ? (
         <form onSubmit={handleSubmit} className="space-y-3">
           <textarea
             value={value}

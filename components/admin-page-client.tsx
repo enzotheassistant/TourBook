@@ -148,6 +148,8 @@ function defaultVisibilityModes(mode: 'auto' | 'manual' = 'auto'): VisibilityMod
     show_accommodation: mode,
     show_notes: mode,
     show_guest_list_notes: mode,
+    // The guest list on/off switch is always set by hand (never automatic).
+    show_guest_list: 'manual',
   };
 }
 
@@ -2861,6 +2863,26 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             >
               <Textarea value={form.notes} onChange={(value) => updateField('notes', value)} ariaLabel="Notes" />
             </CollapsibleSection>
+            ) : null}
+
+            {form.day_type === 'show' ? (
+              <section className={bubbleClassName()}>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className={`text-base font-semibold transition-colors ${form.visibility.show_guest_list ? '' : 'text-zinc-500'}`}>Guest list</h2>
+                    <p className="mt-0.5 text-sm text-zinc-500">
+                      {form.visibility.show_guest_list
+                        ? 'On. Crew can see it and add names.'
+                        : 'Off. Crew can\'t see it or add names. Names already added are kept.'}
+                    </p>
+                  </div>
+                  <Toggle
+                    enabled={form.visibility.show_guest_list}
+                    onToggle={(value) => updateVisibility('show_guest_list', value)}
+                    label={`Guest list: ${form.visibility.show_guest_list ? 'on for crew' : 'off for crew'}`}
+                  />
+                </div>
+              </section>
             ) : null}
 
             {shouldRenderSection('guestListNotes', form) ? (

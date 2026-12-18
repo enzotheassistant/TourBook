@@ -73,6 +73,7 @@ export function normalizeShow(show: Partial<ShowFormValues> & { id?: string }): 
       show_accommodation: show.visibility?.show_accommodation ?? true,
       show_notes: show.visibility?.show_notes ?? false,
       show_guest_list_notes: show.visibility?.show_guest_list_notes ?? false,
+      show_guest_list: show.visibility?.show_guest_list ?? true,
     },
   };
 }

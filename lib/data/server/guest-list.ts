@@ -22,6 +22,13 @@ function normalizeGuestListEntry(row: any, userId: string): ScopedGuestListEntry
   };
 }
 
+const GUEST_LIST_OFF_MESSAGE = 'The guest list is turned off for this date.';
+
+/** Guest list switched on for this date? (On unless a manager turned it off.) */
+function isGuestListOn(dateRecord: { visibility?: { show_guest_list?: boolean } | null }) {
+  return dateRecord?.visibility?.show_guest_list !== false;
+}
+
 /**
  * Managers and Owners can change any name. Crew can change only the names
  * they added themselves. Viewers can't change anything.
@@ -37,15 +44,28 @@ async function requireOwnOrManagedGuestEntry(supabase: SupabaseClient, userId: s
   if (!canMutateGuestList(role) && !entry.added_by_me) {
     throw new ApiError(403, 'You can only change names you added.');
   }
+  // Guest list switched off: only Managers/Owners can still tidy names.
+  if (!canMutateGuestList(role)) {
+    const dateRecord = await getDateScoped(supabase, userId, workspaceId, entry.date_id);
+    if (!isGuestListOn(dateRecord)) throw new ApiError(403, GUEST_LIST_OFF_MESSAGE);
+  }
   return entry;
 }
 
-/** Crew and above on the date's band can see the guest list and add names. Returns the date. */
-async function requireGuestListAddAccess(supabase: SupabaseClient, userId: string, workspaceId: string, dateId: string) {
+/**
+ * Crew and above on the date's band can see the guest list and add names.
+ * When the guest list is switched off for the date, only Managers/Owners can
+ * still see it (to check, tidy or export names). Returns the date and level.
+ */
+async function requireGuestListAccess(supabase: SupabaseClient, userId: string, workspaceId: string, dateId: string) {
   const access = await requireWorkspaceAccess(supabase, userId, workspaceId);
   const dateRecord = await getDateScoped(supabase, userId, workspaceId, dateId);
-  requireProjectRole(access, String(dateRecord.project_id), GUEST_LIST_ADD_ROLES);
-  return dateRecord;
+  const role = requireProjectRole(access, String(dateRecord.project_id), GUEST_LIST_ADD_ROLES);
+  const isOn = isGuestListOn(dateRecord);
+  if (!isOn && !canMutateGuestList(role)) {
+    throw new ApiError(403, GUEST_LIST_OFF_MESSAGE);
+  }
+  return { dateRecord, isOn };
 }
 
 async function resolveWorkspaceForDate(
@@ -114,8 +134,8 @@ export async function listGuestListEntriesScoped(
   const resolvedWorkspaceId = workspaceId?.trim()
     ? workspaceId
     : await resolveWorkspaceForDate(supabase, userId, dateId, GUEST_LIST_ADD_ROLES);
-  // Viewers don't get the guest list at all.
-  await requireGuestListAddAccess(supabase, userId, resolvedWorkspaceId, dateId);
+  // Viewers don't get the guest list at all (nor Crew while it's switched off).
+  await requireGuestListAccess(supabase, userId, resolvedWorkspaceId, dateId);
   const { data, error } = await supabase
     .from('guest_list_entries')
     .select(GUEST_COLUMNS)
@@ -143,7 +163,9 @@ export async function addGuestListEntriesScoped(
   const resolvedWorkspaceId = workspaceId?.trim()
     ? workspaceId
     : await resolveWorkspaceForDate(supabase, userId, dateId, GUEST_LIST_ADD_ROLES);
-  const dateRecord = await requireGuestListAddAccess(supabase, userId, resolvedWorkspaceId, dateId);
+  const { dateRecord, isOn } = await requireGuestListAccess(supabase, userId, resolvedWorkspaceId, dateId);
+  // Nobody adds names while it's switched off — turn it back on first.
+  if (!isOn) throw new ApiError(403, `${GUEST_LIST_OFF_MESSAGE} Turn it back on to add names.`);
   const cleanedNames = names.map((name) => name.trim()).filter(Boolean);
 
   if (!cleanedNames.length) {
