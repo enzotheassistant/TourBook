@@ -1,5 +1,6 @@
 'use client';
 
+import { FlatSelect } from '@/components/flat-select';
 import { DeleteAccountSection, DeleteWorkspaceSection } from '@/components/delete-sections';
 import Link from 'next/link';
 import { ChangeEvent, DragEvent, FormEvent, ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -2062,29 +2063,27 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
         <div className="grid gap-3 rounded-xl border border-white/10 bg-white/5 p-4 sm:grid-cols-2">
           <label className="grid gap-2 text-sm text-zinc-300">
             <span className="text-xs uppercase tracking-[0.14em] text-zinc-500">Workspace</span>
-            <select
+            <FlatSelect
               value={activeWorkspaceId}
               onChange={(event) => handleWorkspaceSelection(event.target.value || null)}
-              className="h-11 rounded-[10px] border border-white/10 bg-black/20 px-4 text-sm text-zinc-100 outline-none focus:border-accent/40"
             >
               {workspaces.map((workspace) => (
                 <option key={workspace.id} value={workspace.id}>{workspace.name || workspace.slug || workspace.id}</option>
               ))}
-            </select>
+            </FlatSelect>
           </label>
 
           <label className="grid gap-2 text-sm text-zinc-300">
             <span className="text-xs uppercase tracking-[0.14em] text-zinc-500">Project</span>
-            <select
+            <FlatSelect
               value=""
               onChange={(event) => handleArtistSelection(event.target.value || null)}
-              className="h-11 rounded-[10px] border border-white/10 bg-black/20 px-4 text-sm text-zinc-100 outline-none focus:border-accent/40"
             >
               <option value="">Select project…</option>
               {projectsForActiveWorkspace.map((project) => (
                 <option key={project.id} value={project.id}>{project.name || project.slug || project.id}</option>
               ))}
-            </select>
+            </FlatSelect>
           </label>
         </div>
 
@@ -4020,18 +4019,18 @@ function TeamMembersSection({
     }
 
     return (
-      <label className="flex min-w-0 flex-1 flex-col sm:min-w-[9rem] sm:max-w-[10rem] sm:flex-none">
-        <select
+      <label className="flex min-w-0 flex-1 flex-col sm:w-[8.5rem] sm:flex-none">
+        <FlatSelect
+          compact
           value={roleOnContextBand(member)}
           onChange={(event) => onQuickRoleChange(member, event.target.value as AssignableRole)}
           disabled={quickRoleMemberId === member.id}
           aria-label={`Change role for ${member.name || member.email || member.userId}`}
-          className="h-9 w-full rounded-[10px] border border-white/10 bg-black/20 px-3 pr-8 text-sm text-zinc-100 outline-none transition focus:border-accent/40 disabled:cursor-not-allowed disabled:opacity-60 sm:h-10"
         >
           <option value="viewer">Viewer</option>
           <option value="crew">Crew</option>
           <option value="editor">Manager</option>
-        </select>
+        </FlatSelect>
       </label>
     );
   }
