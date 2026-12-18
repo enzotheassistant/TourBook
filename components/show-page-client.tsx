@@ -347,12 +347,16 @@ export function ShowPageClient({ showId, adminMode = false }: { showId: string; 
 
         {statusSource === 'live' ? null : <OfflineStatus savedAt={lastSavedAt ?? show.updated_at} source={statusSource} emptyOfflineMessage={null} />}
 
-        <div className="rounded-xl border border-white/10 bg-white/[0.045] p-1">
-          <div className={`grid gap-1 ${canShowGuestList ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            <button type="button" onClick={() => setView('day-sheet')} className={viewButtonClassName(requestedView === 'day-sheet')}>{daySheetTitle}</button>
-            {canShowGuestList ? <button type="button" onClick={() => setView('guest-list')} className={viewButtonClassName(requestedView === 'guest-list')}>Guest list</button> : null}
+        {/* The switch only appears when there's something to switch to (a
+            guest list). Otherwise the page just opens on the sheet. */}
+        {canShowGuestList ? (
+          <div className="rounded-xl border border-white/10 bg-white/[0.045] p-1">
+            <div className="grid grid-cols-2 gap-1">
+              <button type="button" onClick={() => setView('day-sheet')} className={viewButtonClassName(requestedView === 'day-sheet')}>{daySheetTitle}</button>
+              <button type="button" onClick={() => setView('guest-list')} className={viewButtonClassName(requestedView === 'guest-list')}>Guest list</button>
+            </div>
           </div>
-        </div>
+        ) : null}
 
         {/* Both tabs stay on the page (the guest list loads quietly in the
             background), so switching between them is instant. */}
