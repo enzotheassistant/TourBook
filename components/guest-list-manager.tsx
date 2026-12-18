@@ -106,8 +106,9 @@ export function GuestListManager({ showId, note, showNote }: { showId: string; n
 
   const showSearch = entries.length > GUEST_SEARCH_MIN_NAMES;
   const activeQuery = showSearch ? query : '';
+  // "Only mine" shows your names in the order you added them.
   const visibleEntries = useMemo(
-    () => viewGuestList(entries, { sort, query: activeQuery, onlyMine }),
+    () => viewGuestList(entries, { sort: onlyMine ? 'added' : sort, query: activeQuery, onlyMine }),
     [entries, sort, activeQuery, onlyMine],
   );
   const countLabel = useMemo(() => guestCountLabel(entries), [entries]);
@@ -215,19 +216,28 @@ export function GuestListManager({ showId, note, showNote }: { showId: string; n
             <FlatSelect
               compact
               wrapperClassName="w-[9.25rem] shrink-0"
-              value={sort}
-              onChange={(event) => changeSort(event.target.value as GuestSort)}
-              aria-label="Sort guest list"
+              value={onlyMine ? 'mine' : sort}
+              onChange={(event) => {
+                const next = event.target.value;
+                // "Only mine" isn't remembered, so nobody comes back later to
+                // what looks like a list missing everyone else's names.
+                if (next === 'mine') {
+                  setOnlyMine(true);
+                  return;
+                }
+                setOnlyMine(false);
+                if (isGuestSort(next)) changeSort(next);
+              }}
+              aria-label="Sort or filter guest list"
             >
               {GUEST_SORT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
+              {canAddToGuestList ? <option value="mine">Only mine</option> : null}
             </FlatSelect>
           </div>
-          {showSearch || canAddToGuestList ? (
-            <div className="flex items-center gap-2">
-              {showSearch ? (
-                <div className="relative min-w-0 flex-1">
+          {showSearch ? (
+                <div className="relative">
                   <input
                     type="search"
                     value={query}
@@ -248,22 +258,6 @@ export function GuestListManager({ showId, note, showNote }: { showId: string; n
                     </button>
                   ) : null}
                 </div>
-              ) : null}
-              {canAddToGuestList ? (
-                <button
-                  type="button"
-                  onClick={() => setOnlyMine((current) => !current)}
-                  aria-pressed={onlyMine}
-                  className={`inline-flex h-10 shrink-0 items-center rounded-[10px] border px-3 text-sm transition ${
-                    onlyMine
-                      ? 'border-accent/40 bg-accent/10 text-accent-light'
-                      : 'border-white/10 text-zinc-300 hover:border-white/20 hover:bg-white/[0.05]'
-                  }`}
-                >
-                  Only mine
-                </button>
-              ) : null}
-            </div>
           ) : null}
         </div>
       ) : null}
