@@ -6,6 +6,25 @@ import { useAppContext } from '@/hooks/use-app-context';
 import { canAddGuests, canEditGuests, getProjectRole } from '@/lib/roles';
 import { GuestListEntry } from '@/lib/types';
 import { MoreIcon } from '@/components/icons';
+import { FlatSelect } from '@/components/flat-select';
+import {
+  GUEST_SEARCH_MIN_NAMES,
+  GUEST_SORT_OPTIONS,
+  GUEST_SORT_STORAGE_KEY,
+  guestCountLabel,
+  isGuestSort,
+  viewGuestList,
+  type GuestSort,
+} from '@/lib/ui/guest-list-view';
+
+function readSavedSort(): GuestSort {
+  try {
+    const saved = window.localStorage.getItem(GUEST_SORT_STORAGE_KEY);
+    return isGuestSort(saved) ? saved : 'added';
+  } catch {
+    return 'added';
+  }
+}
 
 function parseBulkInput(value: string) {
   return value
@@ -27,6 +46,24 @@ export function GuestListManager({ showId, note, showNote }: { showId: string; n
   const [editingValue, setEditingValue] = useState('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  // How this person views the list (their screen only). The sort is
+  // remembered on this device; search and "Only mine" reset each visit.
+  const [sort, setSort] = useState<GuestSort>('added');
+  const [query, setQuery] = useState('');
+  const [onlyMine, setOnlyMine] = useState(false);
+
+  useEffect(() => {
+    setSort(readSavedSort());
+  }, []);
+
+  function changeSort(next: GuestSort) {
+    setSort(next);
+    try {
+      window.localStorage.setItem(GUEST_SORT_STORAGE_KEY, next);
+    } catch {
+      // storage unavailable — fine, it just won't be remembered
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -67,7 +104,14 @@ export function GuestListManager({ showId, note, showNote }: { showId: string; n
     return () => document.removeEventListener('mousedown', handlePointerDown);
   }, []);
 
-  const sortedEntries = useMemo(() => [...entries].sort((a, b) => a.created_at.localeCompare(b.created_at)), [entries]);
+  const showSearch = entries.length > GUEST_SEARCH_MIN_NAMES;
+  const activeQuery = showSearch ? query : '';
+  const visibleEntries = useMemo(
+    () => viewGuestList(entries, { sort, query: activeQuery, onlyMine }),
+    [entries, sort, activeQuery, onlyMine],
+  );
+  const countLabel = useMemo(() => guestCountLabel(entries), [entries]);
+  const isFiltered = Boolean(activeQuery.trim()) || onlyMine;
   // Level on this band (levels can differ by band).
   const workspaceRole = useMemo(() => getProjectRole(memberships, activeWorkspaceId, activeProjectId), [memberships, activeWorkspaceId, activeProjectId]);
   // Crew can add names and fix/remove the ones they added. Managers and
@@ -161,11 +205,80 @@ export function GuestListManager({ showId, note, showNote }: { showId: string; n
 
       {error ? <p className="text-sm text-red-300">{error}</p> : null}
 
+      <div className="space-y-3">
+      {entries.length > 0 ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <p className="min-w-0 text-sm text-zinc-400">
+              {isFiltered ? `Showing ${visibleEntries.length} of ${entries.length}` : countLabel}
+            </p>
+            <FlatSelect
+              compact
+              wrapperClassName="w-[9.25rem] shrink-0"
+              value={sort}
+              onChange={(event) => changeSort(event.target.value as GuestSort)}
+              aria-label="Sort guest list"
+            >
+              {GUEST_SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </FlatSelect>
+          </div>
+          {showSearch || canAddToGuestList ? (
+            <div className="flex items-center gap-2">
+              {showSearch ? (
+                <div className="relative min-w-0 flex-1">
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search names"
+                    aria-label="Search guest list"
+                    autoComplete="off"
+                    className="h-10 w-full rounded-[10px] border border-white/10 bg-black/20 pl-4 pr-10 text-sm text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-accent/40 [&::-webkit-search-cancel-button]:hidden"
+                  />
+                  {query ? (
+                    <button
+                      type="button"
+                      onClick={() => setQuery('')}
+                      aria-label="Clear search"
+                      className="absolute inset-y-0 right-1 flex w-9 items-center justify-center text-zinc-400 transition hover:text-zinc-100"
+                    >
+                      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className="h-4 w-4"><path d="M5 5L15 15M15 5L5 15" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {canAddToGuestList ? (
+                <button
+                  type="button"
+                  onClick={() => setOnlyMine((current) => !current)}
+                  aria-pressed={onlyMine}
+                  className={`inline-flex h-10 shrink-0 items-center rounded-[10px] border px-3 text-sm transition ${
+                    onlyMine
+                      ? 'border-accent/40 bg-accent/10 text-accent-light'
+                      : 'border-white/10 text-zinc-300 hover:border-white/20 hover:bg-white/[0.05]'
+                  }`}
+                >
+                  Only mine
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="space-y-2">
-        {sortedEntries.length === 0 ? (
+        {entries.length === 0 ? (
           <p className="text-sm text-zinc-400">No guest list entries yet.</p>
+        ) : visibleEntries.length === 0 ? (
+          <p className="text-sm text-zinc-400">
+            {onlyMine && !activeQuery.trim()
+              ? "You haven't added any names to this list."
+              : `No names match "${activeQuery.trim()}"${onlyMine ? ' in yours' : ''}.`}
+          </p>
         ) : (
-          sortedEntries.map((entry) => {
+          visibleEntries.map((entry) => {
             const editing = editingId === entry.id;
             const menuOpen = openMenuId === entry.id;
             return (
@@ -212,6 +325,7 @@ export function GuestListManager({ showId, note, showNote }: { showId: string; n
             );
           })
         )}
+      </div>
       </div>
     </div>
   );
