@@ -2887,7 +2887,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
                 </div>
                 <div className={`mt-3 transition-opacity ${form.visibility.show_guest_list ? '' : 'opacity-60'}`}>
                   <Textarea
-                    label="Note for crew (optional)"
+                    label="Guest list note"
                     value={form.guest_list_notes}
                     onChange={(value) => updateField('guest_list_notes', value)}
                     placeholder="e.g. Names must be in by 5pm"
