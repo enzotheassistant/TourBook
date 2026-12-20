@@ -297,6 +297,55 @@ function getDayTypeNoun(dayType: TourDayType) {
   return dayType === 'show' ? 'show' : 'day';
 }
 
+// Sections stop just below the sticky header when the menu jumps to them.
+const EDITOR_SECTION_SCROLL_STYLE = { scrollMarginTop: 'calc(var(--app-header-h, 64px) + 12px)' } as const;
+
+type EditorNavItem = { key: string; label: string; hiddenFromCrew?: boolean };
+
+function editorSectionTitle(key: 'venue' | 'parking' | 'schedule' | 'dos' | 'accommodation' | 'notes', copy: ReturnType<typeof getEditorCopy>) {
+  switch (key) {
+    case 'venue': return copy.venueTitle;
+    case 'parking': return copy.parkingTitle;
+    case 'schedule': return copy.scheduleTitle;
+    case 'dos': return copy.dosTitle;
+    case 'accommodation': return copy.accommodationTitle;
+    default: return copy.notesTitle;
+  }
+}
+
+/** Desktop-only list of the form's sections; click one to jump to it. */
+function EditorSectionNav({ items, activeKey, onJump }: { items: EditorNavItem[]; activeKey: string; onJump: (key: string) => void }) {
+  return (
+    <nav aria-label="Form sections" className="hidden lg:sticky lg:block" style={{ top: 'calc(var(--app-header-h, 64px) + 12px)' }}>
+      <ul className="space-y-0.5">
+        {items.map((item) => {
+          const active = item.key === activeKey;
+          return (
+            <li key={item.key}>
+              <button
+                type="button"
+                onClick={() => onJump(item.key)}
+                aria-current={active ? 'true' : undefined}
+                title={item.hiddenFromCrew ? `${item.label} (hidden from crew)` : undefined}
+                className={`flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-sm transition ${
+                  active
+                    ? 'bg-white/[0.07] text-zinc-50'
+                    : item.hiddenFromCrew
+                      ? 'text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300'
+                      : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100'
+                }`}
+              >
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {item.hiddenFromCrew ? <EyeOffIcon className="h-3.5 w-3.5 shrink-0 text-zinc-500" /> : null}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
 function getEditorCopy(dayType: TourDayType) {
   if (dayType === 'travel') {
     return {
@@ -519,6 +568,40 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
   const [showsHasLoadedOnce, setShowsHasLoadedOnce] = useState(false);
   const [expandedSections, setExpandedSections] = useState<ExpandedSections>(defaultExpandedSections);
   const [attachmentsExpanded, setAttachmentsExpanded] = useState(true);
+  // Desktop section menu beside the date form: which section you're on.
+  const [activeEditorSection, setActiveEditorSection] = useState('basics');
+  const editorNavLockUntilRef = useRef(0);
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      if (Date.now() < editorNavLockUntilRef.current) return;
+      const sections = Array.from(document.querySelectorAll<HTMLElement>('[data-editor-section]'));
+      if (!sections.length) return;
+      const headerHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-header-h')) || 64;
+      const line = headerHeight + 32;
+      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      let current = sections[0].dataset.editorSection ?? 'basics';
+      if (atBottom) {
+        current = sections[sections.length - 1].dataset.editorSection ?? current;
+      } else {
+        for (const section of sections) {
+          if (section.getBoundingClientRect().top <= line) current = section.dataset.editorSection ?? current;
+        }
+      }
+      setActiveEditorSection((previous) => (previous === current ? previous : current));
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, []);
   const [attachmentCount, setAttachmentCount] = useState(0);
   const [pendingAttachments, setPendingAttachments] = useState<File[]>([]);
   // Last deleted schedule line, kept for a few seconds so it can be undone.
@@ -2011,6 +2094,38 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
   const datesTabActive = mode === 'dates' || (isEditing && form.status !== 'draft') || (openingFromEditLink && initialEditTab === 'dates');
   const draftsTabActive = mode === 'drafts' || isEditingDraft || (openingFromEditLink && initialEditTab === 'drafts');
   const editorCopy = getEditorCopy(form.day_type);
+  // Same sections, same order, as the form below (hidden-from-crew ones greyed).
+  const editorNavItems: EditorNavItem[] = [
+    { key: 'basics', label: 'Basics' },
+    ...(['venue', 'parking', 'schedule', 'dos', 'accommodation', 'notes'] as const)
+      .filter((key) => shouldRenderSection(key, form))
+      .map((key) => {
+        const visibilityKey = visibilityKeyBySection[key];
+        return {
+          key,
+          label: editorSectionTitle(key, editorCopy),
+          hiddenFromCrew: visibilityKey ? form.visibility[visibilityKey] === false : false,
+        };
+      }),
+    ...(form.day_type === 'show' || sectionHasContent('guestListNotes', form)
+      ? [{ key: 'guestListNotes', label: 'Guest list', hiddenFromCrew: form.visibility.show_guest_list === false }]
+      : []),
+    { key: 'attachments', label: 'Attachments' },
+  ];
+
+  function jumpToEditorSection(key: string) {
+    if (key === 'attachments') setAttachmentsExpanded(true);
+    else if (key !== 'guestListNotes') setSectionExpanded(key as SectionKey, true);
+    setActiveEditorSection(key);
+    // Don't let the highlight flick through sections while it scrolls there.
+    editorNavLockUntilRef.current = Date.now() + 900;
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(`editor-section-${key}`);
+      if (!target) return;
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    });
+  }
   const primaryActionLabel = saving ? 'Saving...' : form.status === 'draft' ? 'Save draft' : isEditing ? 'Save changes' : 'Create date';
 
   if (contextLoading) {
@@ -2657,9 +2772,17 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             </div>
           </div>
 
-          <form id="admin-show-form" onSubmit={handleSubmit} className="grid gap-3">
+          {/* Desktop: a section menu on the left that stays put. Phones keep the plain form. */}
+          <div className="lg:grid lg:grid-cols-[10.5rem_minmax(0,1fr)] lg:items-start lg:gap-5">
+          <EditorSectionNav
+            items={editorNavItems}
+            activeKey={activeEditorSection}
+            onJump={jumpToEditorSection}
+          />
+          <form id="admin-show-form" onSubmit={handleSubmit} className="grid min-w-0 gap-3">
             <CollapsibleSection
               title="Basics"
+              sectionKey="basics"
               expanded={expandedSections.basics}
               onExpandedChange={(value) => setSectionExpanded('basics', value)}
               hasContent={sectionHasContent('basics', form)}
@@ -2698,6 +2821,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             {shouldRenderSection('venue', form) ? (
             <CollapsibleSection
               title={editorCopy.venueTitle}
+              sectionKey="venue"
               expanded={expandedSections.venue}
               onExpandedChange={(value) => setSectionExpanded('venue', value)}
               hasContent={sectionHasContent('venue', form)}
@@ -2726,6 +2850,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             {shouldRenderSection('parking', form) ? (
             <CollapsibleSection
               title={editorCopy.parkingTitle}
+              sectionKey="parking"
               expanded={expandedSections.parking}
               onExpandedChange={(value) => setSectionExpanded('parking', value)}
               hasContent={sectionHasContent('parking', form)}
@@ -2739,6 +2864,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             {shouldRenderSection('schedule', form) ? (
             <CollapsibleSection
               title={editorCopy.scheduleTitle}
+              sectionKey="schedule"
               expanded={expandedSections.schedule}
               onExpandedChange={(value) => setSectionExpanded('schedule', value)}
               hasContent={sectionHasContent('schedule', form)}
@@ -2814,6 +2940,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             {shouldRenderSection('dos', form) ? (
             <CollapsibleSection
               title={editorCopy.dosTitle}
+              sectionKey="dos"
               expanded={expandedSections.dos}
               onExpandedChange={(value) => setSectionExpanded('dos', value)}
               hasContent={sectionHasContent('dos', form)}
@@ -2830,6 +2957,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             {shouldRenderSection('accommodation', form) ? (
             <CollapsibleSection
               title={editorCopy.accommodationTitle}
+              sectionKey="accommodation"
               expanded={expandedSections.accommodation}
               onExpandedChange={(value) => setSectionExpanded('accommodation', value)}
               hasContent={sectionHasContent('accommodation', form)}
@@ -2858,6 +2986,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             {shouldRenderSection('notes', form) ? (
             <CollapsibleSection
               title={editorCopy.notesTitle}
+              sectionKey="notes"
               expanded={expandedSections.notes}
               onExpandedChange={(value) => setSectionExpanded('notes', value)}
               hasContent={sectionHasContent('notes', form)}
@@ -2869,7 +2998,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             ) : null}
 
             {form.day_type === 'show' || sectionHasContent('guestListNotes', form) ? (
-              <section className={bubbleClassName()}>
+              <section className={bubbleClassName()} id="editor-section-guestListNotes" data-editor-section="guestListNotes" style={EDITOR_SECTION_SCROLL_STYLE}>
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <h2 className={`text-base font-semibold transition-colors ${form.visibility.show_guest_list ? '' : 'text-zinc-500'}`}>Guest list</h2>
@@ -2898,6 +3027,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
 
             <CollapsibleSection
               title="Attachments"
+              sectionKey="attachments"
               expanded={attachmentsExpanded}
               onExpandedChange={setAttachmentsExpanded}
               hasContent={isEditing && form.id ? attachmentCount > 0 : pendingAttachments.length > 0}
@@ -2910,6 +3040,7 @@ export function AdminPageClient({ mode = 'new' }: { mode?: 'new' | 'dates' | 'dr
             </CollapsibleSection>
 
           </form>
+          </div>
         </section>
 
         {/* Pinned action bar: fixed to the bottom of the screen the whole time the
@@ -4173,6 +4304,7 @@ function TeamMembersSection({
 
 function CollapsibleSection({
   title,
+  sectionKey,
   expanded,
   onExpandedChange,
   hasContent,
@@ -4181,6 +4313,8 @@ function CollapsibleSection({
   children,
 }: {
   title: string;
+  /** Lets the desktop section menu jump here. */
+  sectionKey?: string;
   expanded: boolean;
   onExpandedChange: (value: boolean) => void;
   hasContent: boolean;
@@ -4191,7 +4325,10 @@ function CollapsibleSection({
   // Sections crew can't see are dimmed (the switch itself stays at full strength).
   const hiddenFromCrew = visibilityState === false;
   return (
-    <section className={bubbleClassName()}>
+    <section
+      className={bubbleClassName()}
+      {...(sectionKey ? { id: `editor-section-${sectionKey}`, 'data-editor-section': sectionKey, style: EDITOR_SECTION_SCROLL_STYLE } : {})}
+    >
       <div className="flex items-center justify-between gap-3">
         <button type="button" onClick={() => onExpandedChange(!expanded)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <h2 className={`truncate text-base font-semibold transition-colors ${hiddenFromCrew ? 'text-zinc-500' : ''}`}>{title}</h2>
