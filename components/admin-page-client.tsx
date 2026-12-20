@@ -327,16 +327,16 @@ function EditorSectionNav({ items, activeKey, onJump }: { items: EditorNavItem[]
                 onClick={() => onJump(item.key)}
                 aria-current={active ? 'true' : undefined}
                 title={item.hiddenFromCrew ? `${item.label} (hidden from crew)` : undefined}
+                // Same soft blue as the selected Day sheet / Guest list tab. Hidden
+                // sections keep normal text; the crossed-out eye says it.
                 className={`flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-sm transition ${
                   active
-                    ? 'bg-white/[0.07] text-zinc-50'
-                    : item.hiddenFromCrew
-                      ? 'text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300'
-                      : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100'
+                    ? 'bg-accent-soft text-accent-light ring-1 ring-inset ring-accent/30'
+                    : 'text-zinc-300 hover:bg-white/[0.04] hover:text-zinc-50'
                 }`}
               >
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                {item.hiddenFromCrew ? <EyeOffIcon className="h-3.5 w-3.5 shrink-0 text-zinc-500" /> : null}
+                {item.hiddenFromCrew ? <EyeOffIcon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-accent-light/70' : 'text-zinc-500'}`} /> : null}
               </button>
             </li>
           );
